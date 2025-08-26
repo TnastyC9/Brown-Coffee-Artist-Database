@@ -93,7 +93,7 @@
     /*** CONFIG ***/
     // Unified CSV with Source column (e.g., "C9, All" or "Brown Coffee, All")
     const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTuG9eds6v-KR-mPtY4UEqWb9p4ONgRzUiea3cWCsMw6Ee-GvliZjqe_Fs35UjxprfTZw8_QvibK6B7/pub?gid=1307589284&single=true&output=csv";
-    const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTuG9eds6v-KR-mPtY4UEqWb9p4ONgRzUiea3cWCsMw6Ee-GvliZjqe_Fs35UjxprfTZw8_QvibK6B7/pub?gid=1307589284&single=true&output=csv"; // points to same published tab
+    const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTuG9eds6v-KR-mPtY4UEqWb9p4ONgRzUiea3cWCsMw6Ee-GvliZjqe_Fs35UjxprfTZw8_QvibK6B7/pub?gid=1307589284&single=true&output=csv"; // same published tab
     const PREFERRED_COLS = { source: 'Source', artist: 'Artist Name', events: 'Event(s)', years: 'Year(s) Performed' };
 
     /*** DOM helpers ***/
@@ -213,9 +213,11 @@
       statsEl.classList.add('hidden');
     }
 
+    // >>> UPDATED: hide Source column in table <<<
     function buildFullTable(headers, rows){
       theadRow.innerHTML = '';
-      headers.forEach(h=>{
+      headers.forEach((h, j)=>{
+        if(j === IDX.source) return; // don't render Source header
         const th = document.createElement('th');
         th.className = 'px-3 py-2 border-b border-stone-200';
         th.textContent = h;
@@ -226,7 +228,8 @@
       rows.forEach(r=>{
         const tr = document.createElement('tr');
         tr.className = 'odd:bg-white even:bg-stone-50';
-        headers.forEach((_,j)=>{
+        headers.forEach((_, j)=>{
+          if(j === IDX.source) return; // skip Source cell
           const td = document.createElement('td');
           td.className = 'px-3 py-2 border-b border-stone-100 align-top';
           td.textContent = strip(r[j]||'');
