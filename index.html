@@ -40,13 +40,14 @@
 
     <!-- Controls -->
     <section class="grid gap-4 md:grid-cols-12 items-end mt-6">
-      <!-- Mode (Artist / Event) and Search -->
+      <!-- Mode (Artist / Date / Event) and Search -->
       <div class="md:col-span-8">
         <div class="flex items-center gap-2 mb-2 text-xs text-stone-600">
           <span>Search Mode:</span>
           <div class="inline-flex rounded-xl border border-stone-300 bg-white p-1">
             <button id="modeArtist" class="mode-btn rounded-lg px-3 py-1 text-xs font-medium bg-amber-800 text-white">Artist</button>
-            <button id="modeEvent" class="mode-btn rounded-lg px-3 py-1 text-xs font-medium hover:bg-stone-100">Event</button>
+            <button id="modeDate"   class="mode-btn rounded-lg px-3 py-1 text-xs font-medium hover:bg-stone-100">Date</button>
+            <button id="modeEvent"  class="mode-btn rounded-lg px-3 py-1 text-xs font-medium hover:bg-stone-100">Event</button>
           </div>
         </div>
         <label class="block text-xs font-medium text-stone-600 mb-1" for="q"><span id="qLabel">Search artist name</span></label>
@@ -99,7 +100,7 @@
     /*** DOM helpers ***/
     const $ = id => document.getElementById(id);
     const resultsEl = $("results"), statsEl = $("stats"), tableWrap = $("tableWrap"), theadRow = $("theadRow"), tbody = $("tbody");
-    const modeArtistBtn = $("modeArtist"), modeEventBtn = $("modeEvent"), qInput = $("q"), qLabel = $("qLabel");
+    const modeArtistBtn = $("modeArtist"), modeEventBtn = $("modeEvent"), modeDateBtn = $("modeDate"), qInput = $("q"), qLabel = $("qLabel");
     const srcAllBtn = $("srcAll"), srcC9Btn = $("srcC9"), srcBrownBtn = $("srcBrown");
 
     /*** CSV parsing ***/
@@ -158,7 +159,7 @@
     /*** State ***/
     let ALL_ROWS=[], IDX={}, RAW_HEADERS=[];
     let FUSE_ARTIST=null, FUSE_EVENT=null;
-    let MODE = 'artist';     // 'artist' | 'event'
+    let MODE = 'artist';     // 'artist' | 'date' | 'event'
     let SOURCE = 'all';      // 'all' | 'c9' | 'brown'
 
     async function load(){
@@ -213,7 +214,7 @@
       statsEl.classList.add('hidden');
     }
 
-    // >>> UPDATED: hide Source column in table <<<
+    // Hide Source column in table
     function buildFullTable(headers, rows){
       theadRow.innerHTML = '';
       headers.forEach((h, j)=>{
@@ -296,6 +297,26 @@
       return rows.length;
     }
 
+    // NEW: Date search = simple case-insensitive substring on Year(s) Performed
+    // Works for "1998", "September", "Sept 1998", "2013-2016", etc.
+    function doDateSearch(q){
+      const qn = norm(q);
+      if(!qn){
+        renderTable();
+        return 0;
+      }
+      const rows = [];
+      for(let i=0;i<ALL_ROWS.length;i++){
+        const r = ALL_ROWS[i];
+        if(!sourcePass(r)) continue;
+        const ycol = norm(r[IDX.years]||'');
+        if(ycol.includes(qn)) rows.push(r);
+      }
+      const groups = groupByArtist(rows, IDX);
+      renderGrouped(groups);
+      return rows.length;
+    }
+
     function search(){
       const q = $("q").value.trim();
       if(!q){
@@ -304,7 +325,12 @@
       }
       tableWrap.classList.add('hidden');
       resultsEl.classList.remove('hidden');
-      const count = MODE === 'artist' ? doArtistSearch(q) : doEventSearch(q);
+
+      const count = MODE === 'artist'
+        ? doArtistSearch(q)
+        : MODE === 'event'
+          ? doEventSearch(q)
+          : doDateSearch(q); // date mode
       statsEl.classList.toggle('hidden', count===0);
     }
 
@@ -312,12 +338,24 @@
     function setMode(m){
       MODE = m;
       const isArtist = m === 'artist';
+      const isEvent  = m === 'event';
+      const isDate   = m === 'date';
+
       modeArtistBtn.className = 'mode-btn rounded-lg px-3 py-1 text-xs font-medium ' + (isArtist ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
-      modeEventBtn.className  = 'mode-btn rounded-lg px-3 py-1 text-xs font-medium ' + (!isArtist ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
-      qLabel.textContent = isArtist ? 'Search artist name' : 'Search event name';
-      qInput.placeholder = isArtist
-        ? 'Type to search… (e.g., Stoopid, Stanton Moore, Plastician)'
-        : 'Type to search… (e.g., Jam Cruise, Closer to the Sun, Holy Ship!)';
+      modeEventBtn .className = 'mode-btn rounded-lg px-3 py-1 text-xs font-medium ' + (isEvent  ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
+      modeDateBtn  .className = 'mode-btn rounded-lg px-3 py-1 text-xs font-medium ' + (isDate   ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
+
+      if(isArtist){
+        qLabel.textContent = 'Search artist name';
+        qInput.placeholder = 'Type to search… (e.g., Stoopid, Stanton Moore)';
+      } else if(isEvent){
+        qLabel.textContent = 'Search event name';
+        qInput.placeholder = 'Type to search… (e.g., Jam Cruise, Holy Ship!, Strings & Sol)';
+      } else {
+        qLabel.textContent = 'Search date (words or numbers)';
+        qInput.placeholder = 'e.g., September · Sept 1998 · 1998 · 2013-2016';
+      }
+
       if(qInput.value.trim()) search();
     }
 
@@ -335,10 +373,11 @@
     $("resetBtn").addEventListener('click', ()=>{ qInput.value=''; search(); });
 
     modeArtistBtn.addEventListener('click', ()=> setMode('artist'));
-    modeEventBtn.addEventListener('click',  ()=> setMode('event'));
+    modeEventBtn .addEventListener('click', ()=> setMode('event'));
+    modeDateBtn  .addEventListener('click', ()=> setMode('date'));
 
-    srcAllBtn.addEventListener('click',   ()=> setSource('all'));
-    srcC9Btn.addEventListener('click',    ()=> setSource('c9'));
+    srcAllBtn  .addEventListener('click', ()=> setSource('all'));
+    srcC9Btn   .addEventListener('click', ()=> setSource('c9'));
     srcBrownBtn.addEventListener('click', ()=> setSource('brown'));
 
     /*** Go ***/
