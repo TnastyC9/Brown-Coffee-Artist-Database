@@ -17,16 +17,6 @@
     .card:hover { box-shadow: 0 4px 14px rgba(0,0,0,0.08); transform: translateY(-2px); }
     .tbl-wrap { max-height: 70vh; overflow: auto; }
     th, td { white-space: pre-line; }
-
-    /* No wrapping inside the card columns; allow horizontal scroll if needed */
-    .nowrap {
-      white-space: nowrap;
-      overflow-x: auto;       /* use scroll if content is wider than card */
-      text-overflow: clip;    /* no ellipsis so columns truly line up */
-    }
-    /* Smooth horizontal scroll on trackpads */
-    .nowrap::-webkit-scrollbar { height: 6px; }
-    .nowrap::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 8px; }
   </style>
 </head>
 <body class="min-h-screen bg-gradient-to-b from-stone-50 via-stone-50 to-amber-50 text-stone-900">
@@ -222,7 +212,7 @@
     function buildFullTable(headers, rows){
       theadRow.innerHTML = '';
       headers.forEach((h, j)=>{
-        if(j === IDX.source) return;
+        if(j === IDX.source) return; // don't render Source header
         const th = document.createElement('th');
         th.className = 'px-3 py-2 border-b border-stone-200';
         th.textContent = h;
@@ -244,47 +234,78 @@
       });
     }
 
-    /*** Utilities ***/
+    /*** Helpers for grouped view ***/
     function escapeHTML(s){
       return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
     }
+    const splitLines = s => String(s||'')
+      .split(/\r?\n/)
+      .map(x => x.trim())
+      .filter(Boolean);
 
-    /*** Card/grouped result rendering (two columns, no wrap) ***/
+    /*** Grouped result rendering (two columns; split multi-line cells; zip across rows) ***/
     function renderGrouped(groups){
       resultsEl.innerHTML=''; let total=0;
 
       groups.forEach((rows, artist)=>{
         total += rows.length;
 
-        // Build aligned pairs
-        const rowHTML = rows.map(r=>{
-          const ev  = escapeHTML(strip(r[IDX.events]||''));
-          const yrs = escapeHTML(strip(r[IDX.years]||''));
-          // Render both cells even if one is empty, to keep alignment
-          return `
-            <div class="contents">
-              <div class="nowrap pr-4">${ev}</div>
-              <div class="nowrap">${yrs}</div>
-            </div>`;
-        }).join('');
+        const pairs = [];
+        let pendingEventLines = null; // holds event lines until we see years-only row
 
-        // Years span (unchanged)
+        for (const r of rows) {
+          const evLines = splitLines(strip(r[IDX.events] || ''));
+          const yrLines = splitLines(strip(r[IDX.years]  || ''));
+
+          if (evLines.length && yrLines.length) {
+            // Both present in this row -> zip within row
+            const m = Math.max(evLines.length, yrLines.length);
+            for (let i=0;i<m;i++) pairs.push([evLines[i]||'', yrLines[i]||'']);
+            pendingEventLines = null;
+          } else if (evLines.length && !yrLines.length) {
+            // Event-only row -> buffer
+            if (pendingEventLines) {
+              pendingEventLines.forEach(line => pairs.push([line,'']));
+            }
+            pendingEventLines = evLines;
+          } else if (!evLines.length && yrLines.length) {
+            // Years-only row -> attach to pending events if exist
+            if (pendingEventLines) {
+              const m = Math.max(pendingEventLines.length, yrLines.length);
+              for (let i=0;i<m;i++) pairs.push([pendingEventLines[i]||'', yrLines[i]||'']);
+              pendingEventLines = null;
+            } else {
+              yrLines.forEach(line => pairs.push(['', line]));
+            }
+          }
+        }
+        if (pendingEventLines) pendingEventLines.forEach(line => pairs.push([line,'']));
+
+        const rowHTML = pairs.map(([ev, yrs]) => `
+          <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6">
+            <div class="whitespace-nowrap overflow-x-auto pr-4">${escapeHTML(ev)}</div>
+            <div class="whitespace-nowrap overflow-x-auto">${escapeHTML(yrs)}</div>
+          </div>
+        `).join('');
+
         const yrsAll = Array.from(new Set(rows.flatMap(r=>extractYears(r[IDX.years])))).sort((a,b)=>a-b);
-        const span = yrsAll.length? `${yrsAll[0]}–${yrsAll[yrsAll.length-1]}`: '';
+        const span = yrsAll.length ? `${yrsAll[0]}–${yrsAll[yrsAll.length-1]}` : '';
 
         const card = document.createElement('div');
         card.className = 'card';
         card.innerHTML = `
           <h3 class="text-base font-semibold">${artist}</h3>
-          ${span?`<div class="text-xs text-stone-500 mt-1">Years span: ${span}</div>`:''}
-          <div class="mt-3 text-sm grid gap-y-1 gap-x-6 [grid-template-columns:minmax(0,1fr)_auto]">
+          ${span ? `<div class="text-xs text-stone-500 mt-1">Years span: ${span}</div>` : ''}
+          <div class="mt-3 text-sm space-y-1">
             ${rowHTML}
           </div>`;
         resultsEl.appendChild(card);
       });
 
       statsEl.classList.toggle('hidden', groups.size===0);
-      if(groups.size){ statsEl.textContent = `${groups.size} artist${groups.size!==1?'s':''} · ${total} record${total!==1?'s':''}`; }
+      if (groups.size) {
+        statsEl.textContent = `${groups.size} artist${groups.size!==1?'s':''} · ${total} record${total!==1?'s':''}`;
+      }
     }
 
     /*** Searches (respect Source filter) ***/
@@ -300,6 +321,8 @@
       }
       const rows = Array.from(matches).map(i=>ALL_ROWS[i]);
       const groups = groupByArtist(rows, IDX);
+      tableWrap.classList.add('hidden');
+      resultsEl.classList.remove('hidden');
       renderGrouped(groups);
       return rows.length;
     }
@@ -316,6 +339,8 @@
       }
       const rows = Array.from(matches).map(i=>ALL_ROWS[i]);
       const groups = groupByArtist(rows, IDX);
+      tableWrap.classList.add('hidden');
+      resultsEl.classList.remove('hidden');
       renderGrouped(groups);
       return rows.length;
     }
@@ -335,6 +360,8 @@
         if(ycol.includes(qn)) rows.push(r);
       }
       const groups = groupByArtist(rows, IDX);
+      tableWrap.classList.add('hidden');
+      resultsEl.classList.remove('hidden');
       renderGrouped(groups);
       return rows.length;
     }
@@ -345,9 +372,6 @@
         renderTable(); // full table, filtered by Source
         return;
       }
-      tableWrap.classList.add('hidden');
-      resultsEl.classList.remove('hidden');
-
       const count = MODE === 'artist'
         ? doArtistSearch(q)
         : MODE === 'event'
@@ -386,7 +410,7 @@
       srcAllBtn.className   = 'src-btn rounded-lg px-3 py-1 text-xs font-medium ' + (s==='all'   ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
       srcC9Btn.className    = 'src-btn rounded-lg px-3 py-1 text-xs font-medium ' + (s==='c9'    ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
       srcBrownBtn.className = 'src-btn rounded-lg px-3 py-1 text-xs font-medium ' + (s==='brown' ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
-      search();
+      search(); // refresh current view with new filter
     }
 
     /*** Events ***/
