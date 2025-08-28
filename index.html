@@ -13,6 +13,7 @@
       border-radius: 0.75rem;    /* rounded-xl */
       padding: 1rem;
       transition: box-shadow 0.2s ease, transform 0.15s ease;
+      width: 100%;
     }
     .card:hover { box-shadow: 0 4px 14px rgba(0,0,0,0.08); transform: translateY(-2px); }
     .tbl-wrap { max-height: 70vh; overflow: auto; }
@@ -83,7 +84,7 @@
     </section>
 
     <!-- Grouped results while typing -->
-    <section id="results" class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 hidden"></section>
+    <section id="results" class="mt-6 grid gap-4 sm:grid-cols-1 hidden"></section>
   </main>
 
   <footer class="text-center text-xs text-stone-500 pb-10">C9 + Brown Coffee · Google Sheets powered</footer>
@@ -212,7 +213,7 @@
     function buildFullTable(headers, rows){
       theadRow.innerHTML = '';
       headers.forEach((h, j)=>{
-        if(j === IDX.source) return; // don't render Source header
+        if(j === IDX.source) return;
         const th = document.createElement('th');
         th.className = 'px-3 py-2 border-b border-stone-200';
         th.textContent = h;
@@ -224,7 +225,7 @@
         const tr = document.createElement('tr');
         tr.className = 'odd:bg-white even:bg-stone-50';
         headers.forEach((_, j)=>{
-          if(j === IDX.source) return; // skip Source cell
+          if(j === IDX.source) return;
           const td = document.createElement('td');
           td.className = 'px-3 py-2 border-b border-stone-100 align-top';
           td.textContent = strip(r[j]||'');
@@ -243,7 +244,7 @@
       .map(x => x.trim())
       .filter(Boolean);
 
-    /*** Grouped result rendering (two columns; split multi-line cells; zip across rows; no scrollbars) ***/
+    /*** Grouped result rendering (full width cards, natural wrapping) ***/
     function renderGrouped(groups){
       resultsEl.innerHTML=''; let total=0;
 
@@ -251,25 +252,22 @@
         total += rows.length;
 
         const pairs = [];
-        let pendingEventLines = null; // holds event lines until we see years-only row
+        let pendingEventLines = null;
 
         for (const r of rows) {
           const evLines = splitLines(strip(r[IDX.events] || ''));
           const yrLines = splitLines(strip(r[IDX.years]  || ''));
 
           if (evLines.length && yrLines.length) {
-            // Both present in this row -> zip within row
             const m = Math.max(evLines.length, yrLines.length);
             for (let i=0;i<m;i++) pairs.push([evLines[i]||'', yrLines[i]||'']);
             pendingEventLines = null;
           } else if (evLines.length && !yrLines.length) {
-            // Event-only row -> buffer
             if (pendingEventLines) {
               pendingEventLines.forEach(line => pairs.push([line,'']));
             }
             pendingEventLines = evLines;
           } else if (!evLines.length && yrLines.length) {
-            // Years-only row -> attach to pending events if exist
             if (pendingEventLines) {
               const m = Math.max(pendingEventLines.length, yrLines.length);
               for (let i=0;i<m;i++) pairs.push([pendingEventLines[i]||'', yrLines[i]||'']);
@@ -283,8 +281,8 @@
 
         const rowHTML = pairs.map(([ev, yrs]) => `
           <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6">
-            <div class="pr-4 break-words">${escapeHTML(ev)}</div>
-            <div class="break-words">${escapeHTML(yrs)}</div>
+            <div class="pr-4 whitespace-normal break-keep">${escapeHTML(ev)}</div>
+            <div class="whitespace-normal break-keep">${escapeHTML(yrs)}</div>
           </div>
         `).join('');
 
