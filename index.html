@@ -7,7 +7,6 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/fuse.js@6.6.2"></script>
   <style>
-    /* Card style = simple, like your original */
     .card {
       background: #fff;
       border: 1px solid #e5e7eb; /* slate-200 */
@@ -16,9 +15,18 @@
       transition: box-shadow 0.2s ease, transform 0.15s ease;
     }
     .card:hover { box-shadow: 0 4px 14px rgba(0,0,0,0.08); transform: translateY(-2px); }
-    .preline { white-space: pre-line; }
     .tbl-wrap { max-height: 70vh; overflow: auto; }
     th, td { white-space: pre-line; }
+
+    /* No wrapping inside the card columns; allow horizontal scroll if needed */
+    .nowrap {
+      white-space: nowrap;
+      overflow-x: auto;       /* use scroll if content is wider than card */
+      text-overflow: clip;    /* no ellipsis so columns truly line up */
+    }
+    /* Smooth horizontal scroll on trackpads */
+    .nowrap::-webkit-scrollbar { height: 6px; }
+    .nowrap::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 8px; }
   </style>
 </head>
 <body class="min-h-screen bg-gradient-to-b from-stone-50 via-stone-50 to-amber-50 text-stone-900">
@@ -92,9 +100,8 @@
 
   <script>
     /*** CONFIG ***/
-    // Unified CSV with Source column (e.g., "C9, All" or "Brown Coffee, All")
     const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTuG9eds6v-KR-mPtY4UEqWb9p4ONgRzUiea3cWCsMw6Ee-GvliZjqe_Fs35UjxprfTZw8_QvibK6B7/pub?gid=1307589284&single=true&output=csv";
-    const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTuG9eds6v-KR-mPtY4UEqWb9p4ONgRzUiea3cWCsMw6Ee-GvliZjqe_Fs35UjxprfTZw8_QvibK6B7/pub?gid=1307589284&single=true&output=csv"; // same published tab
+    const SHEET_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTuG9eds6v-KR-mPtY4UEqWb9p4ONgRzUiea3cWCsMw6Ee-GvliZjqe_Fs35UjxprfTZw8_QvibK6B7/pub?gid=1307589284&single=true&output=csv";
     const PREFERRED_COLS = { source: 'Source', artist: 'Artist Name', events: 'Event(s)', years: 'Year(s) Performed' };
 
     /*** DOM helpers ***/
@@ -108,7 +115,7 @@
       const out=[], row=[]; let cur='', q=false;
       for(let i=0;i<text.length;i++){
         const c=text[i], n=text[i+1];
-        if(c==='\uFEFF') continue; // strip BOM
+        if(c==='\uFEFF') continue;
         if(c==='"'){ if(q && n==='"'){cur+='"'; i++;} else {q=!q;} }
         else if(c===','&&!q){ row.push(cur); cur=''; }
         else if((c==='\n'||c==='\r')&&!q){ if(c==='\r'&&n==='\n') i++; row.push(cur); out.push(row.slice()); row.length=0; cur=''; }
@@ -185,14 +192,11 @@
       }
 
       ALL_ROWS = rows.slice(headerRow+1).filter(r => strip(r[IDX.artist]) !== '');
-      // Sort by artist for default view
       ALL_ROWS.sort((a,b)=> strip(a[IDX.artist]).localeCompare(strip(b[IDX.artist])) );
 
-      // Fuzzy indices on raw arrays
       FUSE_ARTIST = new Fuse(ALL_ROWS.map((r,i)=>({ i, key: r[IDX.artist]||'' })), { includeScore:true, threshold:0.3, keys:['key'] });
       FUSE_EVENT  = new Fuse(ALL_ROWS.map((r,i)=>({ i, key: r[IDX.events]||'' })), { includeScore:true, threshold:0.3, keys:['key'] });
 
-      // Initial render
       renderTable();
     }
 
@@ -218,7 +222,7 @@
     function buildFullTable(headers, rows){
       theadRow.innerHTML = '';
       headers.forEach((h, j)=>{
-        if(j === IDX.source) return; // don't render Source header
+        if(j === IDX.source) return;
         const th = document.createElement('th');
         th.className = 'px-3 py-2 border-b border-stone-200';
         th.textContent = h;
@@ -230,7 +234,7 @@
         const tr = document.createElement('tr');
         tr.className = 'odd:bg-white even:bg-stone-50';
         headers.forEach((_, j)=>{
-          if(j === IDX.source) return; // skip Source cell
+          if(j === IDX.source) return;
           const td = document.createElement('td');
           td.className = 'px-3 py-2 border-b border-stone-100 align-top';
           td.textContent = strip(r[j]||'');
@@ -240,22 +244,31 @@
       });
     }
 
-    /*** Card/grouped result rendering ***/
+    /*** Utilities ***/
+    function escapeHTML(s){
+      return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    /*** Card/grouped result rendering (two columns, no wrap) ***/
     function renderGrouped(groups){
       resultsEl.innerHTML=''; let total=0;
 
       groups.forEach((rows, artist)=>{
-        // Build one-line "Event + Years" entries, skipping empties gracefully.
-        const lines = rows.map(r=>{
-          const ev  = strip(r[IDX.events]||'');
-          const yrs = strip(r[IDX.years]||'');
-          const joined = [ev, yrs].filter(Boolean).join(' ');
-          return joined || ''; // ensure a string
-        }).filter(Boolean);
-
         total += rows.length;
 
-        // Years span derived from any 19xx/20xx in the years column (as before)
+        // Build aligned pairs
+        const rowHTML = rows.map(r=>{
+          const ev  = escapeHTML(strip(r[IDX.events]||''));
+          const yrs = escapeHTML(strip(r[IDX.years]||''));
+          // Render both cells even if one is empty, to keep alignment
+          return `
+            <div class="contents">
+              <div class="nowrap pr-4">${ev}</div>
+              <div class="nowrap">${yrs}</div>
+            </div>`;
+        }).join('');
+
+        // Years span (unchanged)
         const yrsAll = Array.from(new Set(rows.flatMap(r=>extractYears(r[IDX.years])))).sort((a,b)=>a-b);
         const span = yrsAll.length? `${yrsAll[0]}–${yrsAll[yrsAll.length-1]}`: '';
 
@@ -264,7 +277,9 @@
         card.innerHTML = `
           <h3 class="text-base font-semibold">${artist}</h3>
           ${span?`<div class="text-xs text-stone-500 mt-1">Years span: ${span}</div>`:''}
-          <pre class="preline mt-3 text-sm">${lines.join('\n\n')}</pre>`;
+          <div class="mt-3 text-sm grid gap-y-1 gap-x-6 [grid-template-columns:minmax(0,1fr)_auto]">
+            ${rowHTML}
+          </div>`;
         resultsEl.appendChild(card);
       });
 
@@ -300,7 +315,7 @@
         });
       }
       const rows = Array.from(matches).map(i=>ALL_ROWS[i]);
-      const groups = groupByArtist(rows, IDX); // group by artist
+      const groups = groupByArtist(rows, IDX);
       renderGrouped(groups);
       return rows.length;
     }
@@ -337,7 +352,7 @@
         ? doArtistSearch(q)
         : MODE === 'event'
           ? doEventSearch(q)
-          : doDateSearch(q); // date mode
+          : doDateSearch(q);
       statsEl.classList.toggle('hidden', count===0);
     }
 
@@ -371,7 +386,7 @@
       srcAllBtn.className   = 'src-btn rounded-lg px-3 py-1 text-xs font-medium ' + (s==='all'   ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
       srcC9Btn.className    = 'src-btn rounded-lg px-3 py-1 text-xs font-medium ' + (s==='c9'    ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
       srcBrownBtn.className = 'src-btn rounded-lg px-3 py-1 text-xs font-medium ' + (s==='brown' ? 'bg-amber-800 text-white' : 'hover:bg-stone-100');
-      search(); // refresh current view with new filter
+      search();
     }
 
     /*** Events ***/
