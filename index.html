@@ -224,7 +224,7 @@
         const tr = document.createElement('tr');
         tr.className = 'odd:bg-white even:bg-stone-50';
         headers.forEach((_, j)=>{
-          if(j === IDX.source) return;
+          if(j === IDX.source) return; // skip Source cell
           const td = document.createElement('td');
           td.className = 'px-3 py-2 border-b border-stone-100 align-top';
           td.textContent = strip(r[j]||'');
@@ -243,7 +243,7 @@
       .map(x => x.trim())
       .filter(Boolean);
 
-    /*** Grouped result rendering (two columns; split multi-line cells; zip across rows) ***/
+    /*** Grouped result rendering (two columns; split multi-line cells; zip across rows; no scrollbars) ***/
     function renderGrouped(groups){
       resultsEl.innerHTML=''; let total=0;
 
@@ -283,8 +283,8 @@
 
         const rowHTML = pairs.map(([ev, yrs]) => `
           <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6">
-            <div class="whitespace-nowrap overflow-x-auto pr-4">${escapeHTML(ev)}</div>
-            <div class="whitespace-nowrap overflow-x-auto">${escapeHTML(yrs)}</div>
+            <div class="pr-4 break-words">${escapeHTML(ev)}</div>
+            <div class="break-words">${escapeHTML(yrs)}</div>
           </div>
         `).join('');
 
