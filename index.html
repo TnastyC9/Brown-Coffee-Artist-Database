@@ -243,23 +243,31 @@
     /*** Card/grouped result rendering ***/
     function renderGrouped(groups){
       resultsEl.innerHTML=''; let total=0;
+
       groups.forEach((rows, artist)=>{
-        const blocks = rows.map(r=>{
+        // Build one-line "Event + Years" entries, skipping empties gracefully.
+        const lines = rows.map(r=>{
           const ev  = strip(r[IDX.events]||'');
           const yrs = strip(r[IDX.years]||'');
-          return `${ev}\n${yrs}`;
-        }).join('\n\n');
+          const joined = [ev, yrs].filter(Boolean).join(' ');
+          return joined || ''; // ensure a string
+        }).filter(Boolean);
+
         total += rows.length;
+
+        // Years span derived from any 19xx/20xx in the years column (as before)
         const yrsAll = Array.from(new Set(rows.flatMap(r=>extractYears(r[IDX.years])))).sort((a,b)=>a-b);
         const span = yrsAll.length? `${yrsAll[0]}–${yrsAll[yrsAll.length-1]}`: '';
+
         const card = document.createElement('div');
         card.className = 'card';
         card.innerHTML = `
           <h3 class="text-base font-semibold">${artist}</h3>
           ${span?`<div class="text-xs text-stone-500 mt-1">Years span: ${span}</div>`:''}
-          <pre class="preline mt-3 text-sm">${blocks}</pre>`;
+          <pre class="preline mt-3 text-sm">${lines.join('\n\n')}</pre>`;
         resultsEl.appendChild(card);
       });
+
       statsEl.classList.toggle('hidden', groups.size===0);
       if(groups.size){ statsEl.textContent = `${groups.size} artist${groups.size!==1?'s':''} · ${total} record${total!==1?'s':''}`; }
     }
@@ -297,8 +305,7 @@
       return rows.length;
     }
 
-    // NEW: Date search = simple case-insensitive substring on Year(s) Performed
-    // Works for "1998", "September", "Sept 1998", "2013-2016", etc.
+    // Date search = case-insensitive substring on Year(s) Performed
     function doDateSearch(q){
       const qn = norm(q);
       if(!qn){
